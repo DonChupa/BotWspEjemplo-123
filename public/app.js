@@ -1,9 +1,7 @@
-
 const messages = document.getElementById("messages");
 const form = document.getElementById("message-form");
 const input = document.getElementById("message-input");
 const quickActions = document.querySelector(".quick-actions");
-
 
 const booking = {
   step: "idle",
@@ -15,9 +13,8 @@ const booking = {
   procedures: [],
   professionals: [],
   clients: [],
-  horarios: []
+  horarios: [],
 };
-
 
 // Agrega un mensaje al chat.
 function addMessage(text, type) {
@@ -30,7 +27,7 @@ function addMessage(text, type) {
   const time = document.createElement("time");
   time.textContent = new Date().toLocaleTimeString("es-CL", {
     hour: "2-digit",
-    minute: "2-digit"
+    minute: "2-digit",
   });
 
   message.appendChild(paragraph);
@@ -46,9 +43,11 @@ function addListMessage(title, items, instruction) {
     title,
     "",
     ...items.map((item, index) => `${index + 1}. ${item}`),
-    "",
-    instruction
   ];
+
+  if (instruction) {
+    content.push("", instruction);
+  }
 
   addMessage(content.join("\n"), "received");
 }
@@ -75,10 +74,10 @@ async function iniciarReserva() {
 
     addMessage("¿Para cuál cliente quieres agendar la cita?", "received");
     addListMessage(
-  " Clientes disponibles",
-  booking.clients.map(c => `${c.nombre} ${c.apellido}`),
-  "Escribe el número del cliente a simular."
-);
+      "Clientes disponibles",
+      booking.clients.map((c) => `${c.nombre} ${c.apellido}`),
+      "Escribe el número del cliente a simular."
+    );
   } catch (error) {
     console.error(error);
     addMessage("No pude consultar los clientes. Inténtalo nuevamente.", "received");
@@ -108,114 +107,109 @@ async function handleBotMessage(text) {
   const message = text.toLowerCase();
 
   // Consultar citas
-if (message.includes("mis citas")) {
-  try {
-    const response = await fetch("/api/clientes");
+  if (message.includes("mis citas")) {
+    try {
+      const response = await fetch("/api/clientes");
 
-    if (!response.ok) {
-      throw new Error("No se pudieron cargar los clientes.");
+      if (!response.ok) {
+        throw new Error("No se pudieron cargar los clientes.");
+      }
+
+      const resultado = await response.json();
+      booking.clients = resultado;
+
+      if (!Array.isArray(booking.clients) || booking.clients.length === 0) {
+        addMessage("No hay clientes registrados.", "received");
+        return;
+      }
+
+      booking.clientId = null;
+      booking.procedureId = null;
+      booking.professionalId = null;
+      booking.fecha = null;
+      booking.hora = null;
+      booking.procedures = [];
+      booking.professionals = [];
+      booking.horarios = [];
+      booking.step = "viewingAppointmentsClient";
+
+      addListMessage(
+        "¿De quién quieres consultar las citas?",
+        booking.clients.map((c) => `${c.nombre} ${c.apellido}`),
+        "Escribe el número del cliente."
+      );
+    } catch (error) {
+      console.error(error);
+      addMessage(
+        "No pude cargar los clientes. Inténtalo nuevamente.",
+        "received"
+      );
     }
 
-    const resultado = await response.json();
-    booking.clients = resultado;
-
-    if (!Array.isArray(booking.clients) || booking.clients.length === 0) {
-      addMessage("No hay clientes registrados.", "received");
-      return;
-    }
-    booking.clientId = null;
-    booking.procedureId = null;
-    booking.professionalId = null;
-    booking.fecha = null;
-    booking.hora = null;
-    booking.procedures = [];
-    booking.professionals = [];
-    booking.horarios = [];
-    booking.step = "viewingAppointmentsClient";
-
-    addListMessage(
-      " ¿De quién quieres consultar las citas?",
-      booking.clients.map(c => `${c.nombre} ${c.apellido}`),
-      "Escribe el número del cliente."
-    );
-  } catch (error) {
-    console.error(error);
-    addMessage(
-      "No pude cargar los clientes. Inténtalo nuevamente.",
-      "received"
-    );
-  }
-
-  return;
-}
-
-  // Selección del cliente durante una reserva.
-  
-if (booking.step === "viewingAppointmentsClient") {
-  const numero = Number(text.trim());
-
-  if (
-    !Number.isInteger(numero) ||
-    numero < 1 ||
-    numero > booking.clients.length
-  ) {
-    addMessage(
-      "Por favor, escribe un número válido de la lista.",
-      "received"
-    );
     return;
   }
 
-  const cliente = booking.clients[numero - 1];
+  // Selección del cliente para ver sus citas
+  if (booking.step === "viewingAppointmentsClient") {
+    const numero = Number(text.trim());
 
-  try {
-    const response = await fetch("/api/citas");
-
-    if (!response.ok) {
-      throw new Error("No se pudieron consultar las citas.");
-    }
-
-    const citas = await response.json();
-
-    const citasCliente = citas.filter(
-  (cita) => cita.client?.id === cliente.id
-);
-
-    if (citasCliente.length === 0) {
-      addMessage(
-        ` ${cliente.nombre}, no encontramos citas registradas a tu nombre.`,
-        "received"
-      );
-      booking.step = "idle";
+    if (
+      !Number.isInteger(numero) ||
+      numero < 1 ||
+      numero > booking.clients.length
+    ) {
+      addMessage("Por favor, escribe un número válido de la lista.", "received");
       return;
     }
 
-const items = citasCliente.map((cita, index) => {
-  return `${cita.procedure?.nombre ?? "No disponible"}
+    const cliente = booking.clients[numero - 1];
+
+    try {
+      const response = await fetch("/api/citas");
+
+      if (!response.ok) {
+        throw new Error("No se pudieron consultar las citas.");
+      }
+
+      const citas = await response.json();
+
+      const citasCliente = citas.filter(
+        (cita) => cita.client?.id === cliente.id
+      );
+
+      if (citasCliente.length === 0) {
+        addMessage(
+          `${cliente.nombre}, no encontramos citas registradas a tu nombre.`,
+          "received"
+        );
+        booking.step = "idle";
+        return;
+      }
+
+      const items = citasCliente.map((cita) => {
+        return `${cita.procedure?.nombre ?? "No disponible"}
   Fecha: ${cita.fecha}
-  encargado: ${cita.professional?.nombre ?? "no disponible"}
+  Encargado: ${cita.professional?.nombre ?? "No disponible"}
   Hora: ${cita.hora}
   Duración: ${cita.procedure?.duracion ?? "No disponible"} minutos
-  Estado: ${cita.estado}
-                                                                `;
-});
+  Estado: ${cita.estado}`;
+      });
 
-addListMessage("Tus citas", items);
-    booking.step = "idle";
-  } catch (error) {
-    console.error(error);
+      addListMessage("Tus citas", items);
+      booking.step = "idle";
+    } catch (error) {
+      console.error(error);
+      addMessage(
+        "No pude consultar tus citas. Inténtalo nuevamente.",
+        "received"
+      );
+      booking.step = "idle";
+    }
 
-    addMessage(
-      "No pude consultar tus citas. Inténtalo nuevamente.",
-      "received"
-    );
-
-    booking.step = "idle";
+    return;
   }
 
-  return;
-}
-
+  // Selección del cliente durante una reserva
   if (booking.step === "client") {
     const numero = Number(message.trim());
 
@@ -241,7 +235,7 @@ addListMessage("Tus citas", items);
       "received"
     );
 
-     try {
+    try {
       const response = await fetch("/api/procedimientos");
 
       if (!response.ok) {
@@ -259,12 +253,12 @@ addListMessage("Tus citas", items);
       booking.procedures = procedimientos;
 
       addMessage("Selecciona el procedimiento escribiendo su número:", "received");
-      
+
       addListMessage(
-  " Procedimientos disponibles",
-  booking.procedures.map(p => `${p.nombre}`),
-  "Escribe el número del procedimiento que deseas."
-);
+        "Procedimientos disponibles",
+        booking.procedures.map((p) => `${p.nombre}`),
+        "Escribe el número del procedimiento que deseas."
+      );
     } catch (error) {
       console.error(error);
       booking.step = "idle";
@@ -273,8 +267,8 @@ addListMessage("Tus citas", items);
 
     return;
   }
-  
-  // Selección del procedimiento durante una reserva.
+
+  // Selección del procedimiento durante una reserva
   if (booking.step === "procedure") {
     const numero = Number(message.trim());
 
@@ -323,9 +317,9 @@ addListMessage("Tus citas", items);
       );
 
       addListMessage(
-  "Profesionales disponibles",
-  booking.professionals.map(p => `${p.nombre} ${p.apellido}`)
-);
+        "Profesionales disponibles",
+        booking.professionals.map((p) => `${p.nombre} ${p.apellido}`)
+      );
     } catch (error) {
       console.error(error);
       booking.step = "idle";
@@ -335,8 +329,7 @@ addListMessage("Tus citas", items);
     return;
   }
 
-
-  // Selección del profesional durante una reserva.
+  // Selección del profesional durante una reserva
   if (booking.step === "professional") {
     const numero = Number(message.trim());
 
@@ -363,21 +356,21 @@ addListMessage("Tus citas", items);
     );
 
     addMessage(
-      "¿Para qué fecha deseas la cita? Escribe la fecha en formato AAAA-MM-DD. Por ejemplo: 2026-11-05.",
+      "¿Para qué fecha deseas la cita? Escribe la fecha en formato AAAA-MM-DD. Por ejemplo: 2026-11-25.",
       "received"
     );
 
     return;
   }
 
-  // Selección de la fecha de la cita.
+  // Selección de la fecha de la cita
   if (booking.step === "date") {
     const fecha = message.trim();
     const formatoValido = /^\d{4}-\d{2}-\d{2}$/.test(fecha);
 
     if (!formatoValido) {
       addMessage(
-        "Formato incorrecto. Escribe la fecha como AAAA-MM-DD, por ejemplo: 2026-11-05.",
+        "Formato incorrecto. Escribe la fecha como AAAA-MM-DD, por ejemplo: 2026-11-25.",
         "received"
       );
       return;
@@ -414,16 +407,16 @@ addListMessage("Tus citas", items);
     return;
   }
 
-  // Consulta de horarios disponibles.
+  // Consulta de horarios disponibles
   if (
-  booking.step === "availability" &&
-  message === "__consultar_disponibilidad__"
-) {
+    booking.step === "availability" &&
+    message === "__consultar_disponibilidad__"
+  ) {
     try {
       const params = new URLSearchParams({
         fecha: booking.fecha,
         professionalId: booking.professionalId,
-        procedureId: booking.procedureId
+        procedureId: booking.procedureId,
       });
 
       const response = await fetch(`/api/disponibilidad?${params}`);
@@ -455,13 +448,12 @@ addListMessage("Tus citas", items);
       );
 
       addListMessage(
-  "Horarios disponibles",
-  horarios,
-  "Escribe el número del horario que prefieres."
-);
+        "Horarios disponibles",
+        horarios,
+        "Escribe el número del horario que prefieres."
+      );
     } catch (error) {
       console.error(error);
-
       addMessage(
         error.message || "No pude consultar los horarios. Inténtalo nuevamente.",
         "received"
@@ -471,7 +463,7 @@ addListMessage("Tus citas", items);
     return;
   }
 
-    // Selección del horario.
+  // Selección del horario
   if (booking.step === "time") {
     const numero = Number(message.trim());
 
@@ -490,33 +482,29 @@ addListMessage("Tus citas", items);
     booking.hora = booking.horarios[numero - 1];
     booking.step = "confirmation";
 
-    const cliente = booking.clients.find(
-      (c) => c.id === booking.clientId
-    );
-
+    const cliente = booking.clients.find((c) => c.id === booking.clientId);
     const procedimiento = booking.procedures.find(
       (p) => p.id === booking.procedureId
     );
-
     const profesional = booking.professionals.find(
       (p) => p.id === booking.professionalId
     );
 
     addMessage(
       `Resumen de tu cita:\n\n` +
-      `Cliente: ${cliente.nombre} ${cliente.apellido}\n` +
-      `Procedimiento: ${procedimiento.nombre}\n` +
-      `Profesional: ${profesional.nombre} ${profesional.apellido}\n` +
-      `Fecha: ${booking.fecha}\n` +
-      `Hora: ${booking.hora}\n\n` +
-      `Escribe "confirmar" para reservar o "cancelar" para descartar.`,
+        `Cliente: ${cliente.nombre} ${cliente.apellido}\n` +
+        `Procedimiento: ${procedimiento.nombre}\n` +
+        `Profesional: ${profesional.nombre} ${profesional.apellido}\n` +
+        `Fecha: ${booking.fecha}\n` +
+        `Hora: ${booking.hora}\n\n` +
+        `Escribe "confirmar" para reservar o "cancelar" para descartar.`,
       "received"
     );
 
     return;
   }
 
-   // Confirmación o cancelación de la reserva.
+  // Confirmación o cancelación de la reserva
   if (booking.step === "confirmation") {
     if (message.trim() === "cancelar") {
       booking.step = "idle";
@@ -542,24 +530,22 @@ addListMessage("Tus citas", items);
       const response = await fetch("/api/citas", {
         method: "POST",
         headers: {
-          "Content-Type": "application/json"
+          "Content-Type": "application/json",
         },
         body: JSON.stringify({
           fecha: booking.fecha,
           hora: booking.hora,
           clientId: booking.clientId,
           professionalId: booking.professionalId,
-          procedureId: booking.procedureId
-        })
+          procedureId: booking.procedureId,
+        }),
       });
 
       const resultado = await response.json();
 
       if (!response.ok) {
         throw new Error(
-          resultado.mensaje ||
-          resultado.error ||
-          "No se pudo crear la cita."
+          resultado.mensaje || resultado.error || "No se pudo crear la cita."
         );
       }
 
@@ -580,7 +566,6 @@ addListMessage("Tus citas", items);
       booking.horarios = [];
     } catch (error) {
       console.error(error);
-
       addMessage(
         `No se pudo guardar la cita: ${error.message}. Puedes intentarlo nuevamente escribiendo "confirmar".`,
         "received"
@@ -589,49 +574,8 @@ addListMessage("Tus citas", items);
 
     return;
   }
-  
-  // Saludos
-  if (message.includes("hola") || message.includes("buenas")) {
-    addMessage(
-      "¡Hola!  ¿En qué puedo ayudarte? Puedes agendar una cita, revisar tus citas o consultar los procedimientos disponibles.",
-      "received"
-    );
-    return;
-  }
 
-  // Procedimientos
-  if (
-    message.includes("procedimiento") ||
-    message.includes("servicio")
-  ) {
-    try {
-      const response = await fetch("/api/procedimientos");
-
-      if (!response.ok) {
-        throw new Error("No se pudieron consultar los procedimientos");
-      }
-
-      const procedimientos = await response.json();
-
-      if (!procedimientos.length) {
-        addMessage("Por ahora no hay procedimientos disponibles.", "received");
-        return;
-      }
-
-      const lista = procedimientos
-        .map((p, index) => `${index + 1}. ${p.nombre}`)
-        .join("\n");
-
-      addMessage(`Estos son los procedimientos disponibles:\n${lista}`, "received");
-    } catch (error) {
-      console.error(error);
-      addMessage("No pude consultar los procedimientos. Inténtalo nuevamente.", "received");
-    }
-
-    return;
-  }
-
-  // Agendar una cita
+  // Agendar una cita (flujo guiado)
   if (message.includes("agendar") || message.includes("reservar")) {
     booking.step = "idle";
     booking.clientId = null;
@@ -647,12 +591,29 @@ addListMessage("Tus citas", items);
     return;
   }
 
+  // Cualquier otro mensaje (saludos, precios, ofertas, dudas) lo responde Groq
+  try {
+    const response = await fetch("/api/chat", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ mensaje: text }),
+    });
 
-  // Respuesta por defecto
-  addMessage(
-    "Todavía estoy aprendiendo esa opción 😊. Puedes escribir «agendar cita», «mis citas» o «procedimientos».",
-    "received"
-  );
+    if (!response.ok) {
+      throw new Error("Error en la respuesta de la IA");
+    }
+
+    const data = await response.json();
+    addMessage(data.respuesta, "received");
+  } catch (error) {
+    console.error(error);
+    addMessage(
+      "Tuve un problema al conectar con la IA. También puedes escribir «agendar cita» o «mis citas».",
+      "received"
+    );
+  }
 }
 
 // Maneja los botones de opciones rápidas.
